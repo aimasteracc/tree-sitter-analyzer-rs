@@ -25,6 +25,7 @@
 //! difflib:拼写建议依赖 CPython `difflib.SequenceMatcher` / `get_close_matches`
 //! 的精确移植(见 [`SequenceMatcher`] / [`get_close_matches`])。
 
+use crate::envelope::{py_repr, py_repr_str};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -1299,37 +1300,9 @@ pub fn facade_definitions() -> Value {
 // 五、Python 值形态助手(错误消息逐字节对齐的关键)
 // =====================================================================
 
-/// CPython `str` 的 `!r` 形态:默认单引号;含单引号且不含双引号时改用双引号。
-fn py_repr_str(s: &str) -> String {
-    if s.contains('\'') {
-        if !s.contains('"') {
-            return format!("\"{s}\"");
-        }
-        return format!("'{}'", s.replace('\'', "\\'"));
-    }
-    format!("'{s}'")
-}
-
-/// CPython `repr(value)` 近似:str/bool/None/int/float/list/dict 逐字一致
-/// (float 走 serde_json 的最短表示,与 CPython repr 同源)。
-fn py_repr(value: &Value) -> String {
-    match value {
-        Value::String(s) => py_repr_str(s),
-        Value::Bool(b) => if *b { "True" } else { "False" }.to_string(),
-        Value::Null => "None".to_string(),
-        Value::Number(n) => serde_json::to_string(n).unwrap_or_else(|_| "0".to_string()),
-        Value::Array(items) => {
-            format!("[{}]", items.iter().map(py_repr).collect::<Vec<_>>().join(", "))
-        }
-        Value::Object(map) => format!(
-            "{{{}}}",
-            map.iter()
-                .map(|(key, val)| format!("{}: {}", py_repr_str(key), py_repr(val)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
-}
+// `py_repr` / `py_repr_str` 的唯一实现在 crate::envelope(对 CPython 3.12
+// `unicode_repr` 的精确移植,含引号选择、控制字符与非 ASCII 可打印性判定),
+// 此处按需导入使用;本节仅保留其余 Python 语义助手。
 
 /// Python 真值判定(缺键/None/空串/0/false/空容器为假)。
 fn py_truthy(value: Option<&Value>) -> bool {
