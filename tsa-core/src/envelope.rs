@@ -600,14 +600,14 @@ pub fn validate_tool_response(payload: &Value, tool_name: &str) -> Result<(), St
         }
     }
     // verdict 在场时必须 canonical(CLEAN/NEEDS_REVIEW 等会造成 agent 静默失调)
-    if let Some(verdict) = map.get("verdict") {
-        if !verdict.is_string() {
+    if let Some(verdict_value) = map.get("verdict") {
+        // 非 str 时按 base 消息返回 Err;库路径不因不变量破坏而 panic
+        let Some(verdict) = verdict_value.as_str() else {
             return Err(format!(
                 "{tool_name}: ToolResponse['verdict'] must be str, got {}",
-                py_type_name(verdict)
+                py_type_name(verdict_value)
             ));
-        }
-        let verdict = verdict.as_str().expect("上文已确认为 str");
+        };
         if !CANONICAL_VERDICTS_SORTED.contains(&verdict) {
             return Err(format!(
                 "{tool_name}: ToolResponse['verdict']={} is not in the canonical set {}",
@@ -703,10 +703,11 @@ fn completeness_violations(payload: &Map<String, Value>) -> Vec<(String, String)
     let Some(status_value) = payload.get("completeness") else {
         return Vec::new();
     };
-    let status_known = status_value
+    // 状态非 str 或不在闭集内时,按 completeness-status 规则返回违规;库路径不 panic
+    let Some(status) = status_value
         .as_str()
-        .is_some_and(|s| COMPLETENESS_STATUSES.contains(&s));
-    if !status_known {
+        .filter(|s| COMPLETENESS_STATUSES.contains(s))
+    else {
         return vec![(
             "completeness-status".to_string(),
             format!(
@@ -715,8 +716,7 @@ fn completeness_violations(payload: &Map<String, Value>) -> Vec<(String, String)
                 str_list_repr(&COMPLETENESS_STATUSES)
             ),
         )];
-    }
-    let status = status_value.as_str().expect("上文已确认为合法状态 str");
+    };
     let reasons = payload.get("completeness_reasons");
     let primary = payload.get("completeness_reason");
     if let Some(reasons) = reasons {
@@ -731,9 +731,11 @@ fn completeness_violations(payload: &Map<String, Value>) -> Vec<(String, String)
         .and_then(Value::as_array)
         .map(|list| list.iter().collect())
         .unwrap_or_default();
-    // primary 在场而列表为空时,视作 [primary]
-    if primary.is_some_and(|p| !p.is_null()) && listed.is_empty() {
-        listed = vec![primary.expect("上文已确认在场")];
+    // primary 在场而列表为空时,视作 [primary];用 if let 取代守卫后的 expect,避免库路径 panic
+    if let Some(primary) = primary.filter(|p| !p.is_null()) {
+        if listed.is_empty() {
+            listed = vec![primary];
+        }
     }
     let mut found: Vec<(String, String)> = Vec::new();
     if status == "complete" && !listed.is_empty() {
@@ -831,7 +833,16 @@ pub fn envelope_violations(payload: &Value, tool_name: &str) -> Vec<(String, Str
     if let Err(message) = validate_tool_response(payload, tool_name) {
         return vec![("base".to_string(), message)];
     }
-    let map = payload.as_object().expect("base 通过后必为对象");
+    // base 通过意味着 payload 必为对象;若该不变量被破坏,按 base 规则返回等价违规而非 panic
+    let Some(map) = payload.as_object() else {
+        return vec![(
+            "base".to_string(),
+            format!(
+                "{tool_name}: ToolResponse must be a dict, got {}",
+                py_type_name(payload)
+            ),
+        )];
+    };
     let mut found = verdict_violations(map);
     found.extend(error_code_violations(map));
     found.extend(completeness_violations(map));
