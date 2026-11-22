@@ -25,8 +25,6 @@
 //! difflib:拼写建议依赖 CPython `difflib.SequenceMatcher` / `get_close_matches`
 //! 的精确移植(见 [`SequenceMatcher`] / [`get_close_matches`])。
 
-#![allow(unused_variables, dead_code)]
-
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -2357,7 +2355,14 @@ fn strict_edit_precheck(arguments: &Map<String, Value>) -> Result<(), String> {
 ///
 /// 返回值始终是 envelope(错误也不抛异常,直接返回错误信封)。
 /// 对照 fixture `facade_dispatch.json` 全部 15 个 case。
-pub fn dispatch_facade(facade: &str, arguments: &Value, project_root: &str) -> Value {
+pub fn dispatch_facade(
+    facade: &str,
+    arguments: &Value,
+    // `project_root` 留给单元 3 执行体(索引 / AST cache 需以项目根定位);
+    // 本单元分发序(校验/投影/帮助/错误信封)尚不消费它,故在参数粒度
+    // (最小范围)显式豁免 unused_variables。
+    #[allow(unused_variables)] project_root: &str,
+) -> Value {
     // 未知名门面按「空门面」处理(available 为空时的信封文案与 FacadeTool 一致)
     let spec = facade_spec(facade);
     let available: Vec<&str> = spec.map(available_actions).unwrap_or_default();
@@ -2487,6 +2492,9 @@ pub fn dispatch_facade(facade: &str, arguments: &Value, project_root: &str) -> V
         if !invalid.is_empty() {
             return argument_error(facade, &action, inner, &invalid, None);
         }
+        // `projected`(F4 投影后的参数)留给单元 3 执行体消费;本单元到此为止,
+        // 故在语句粒度(最小范围)显式豁免 unused_variables。
+        #[allow(unused_variables)]
         let projected = project_args(inner, &args);
         // RFC-0027 L6.1 answer-cache 与计时窗口同在门面 seam;缓存/执行体属单元 3,
         // 本单元到此为止(成功路径的信封黄金对照见 facade_dispatch.json)。

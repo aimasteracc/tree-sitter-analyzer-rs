@@ -10,8 +10,6 @@
 //! Stage 2-3:除 `cli_structure_json`(依赖 Unit 3 的 python_plugin AST 抽取)外全部实装;
 //! 键序、错误消息、类型名称与 reason 码闭集均与 Python v3.1.2 逐字节对齐。
 
-#![allow(unused_variables, dead_code)]
-
 use serde_json::{json, Map, Value};
 
 // ---------- 常量表(与 Python v3.1.2 逐字一致) ----------
@@ -1436,6 +1434,10 @@ pub fn ensure_canonical_success_envelope(
 /// (`_CLI_ENVELOPE_KEYS`),`agent_summary` 含 `summary_line`/`verdict` 2 键,
 /// 顶层 `verdict` 必须镜像 `agent_summary.verdict`。
 /// 对照 fixture `cli/cli_outputs.json` 的 `structure` case(语料:`tests/golden/corpus_python.py`)。
-pub fn cli_structure_json(file_path: &str) -> Result<Value, String> {
+pub fn cli_structure_json(
+    // `file_path` 留给单元 3 的 python_plugin AST 抽取;当前 todo!() 桩尚不消费该参数,
+    // 故在参数粒度(最小范围)显式豁免 unused_variables。
+    #[allow(unused_variables)] file_path: &str,
+) -> Result<Value, String> {
     todo!("Stage 2-3: cli_structure_json requires python_plugin AST extraction (Unit 3)")
 }

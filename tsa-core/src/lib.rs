@@ -9,8 +9,6 @@
 //!
 //! 注释语言规范:本 crate 内注释一律使用中文(AGENTS.md 2026-09-05 裁决)。
 
-#![allow(unused_variables, dead_code)]
-
 pub mod envelope;
 pub mod facade;
 pub mod python_plugin;
