@@ -20,13 +20,14 @@
 //! (python_plugin / execution engine)。bespoke 路由仅移植会在执行前触发的参数
 //! 校验(`structure.read` 的 `_as_int`、`structure.signatures` 的 file_path 前置检查),
 //! 等价 `ValueError` 一律经 `crate::envelope::build_agent_friendly_error` 以失败信封
-//! 承载,`dispatch_facade` 永不 panic。
+//! 返回:参数校验失败时不 panic;校验通过后,尚未接入执行引擎的 pending 动作会
+//! 到达 `todo!()`(panic),由单元 3 实现。
 //!
 //! difflib:拼写建议依赖 CPython `difflib.SequenceMatcher` / `get_close_matches`
 //! 的精确移植(见 [`SequenceMatcher`] / [`get_close_matches`])。
 
 use crate::envelope::{py_repr, py_repr_str};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 // =====================================================================
@@ -44,13 +45,28 @@ pub type ActionParity = (&'static str, &'static str, &'static str, &'static str)
 pub type FacadeRoute = (&'static str, &'static str);
 
 /// 8 个 facade 名(`FACADE_NAMES`,顺序即注册顺序 `registry_order`)。
-const FACADE_NAMES: [&str; 8] = ["search", "nav", "structure", "health", "edit", "project", "index", "viz"];
+const FACADE_NAMES: [&str; 8] = [
+    "search",
+    "nav",
+    "structure",
+    "health",
+    "edit",
+    "project",
+    "index",
+    "viz",
+];
 
 /// 唯一保留独立注册的工具名(`SET_PROJECT_PATH_TOOL_NAME`)。
 const SET_PROJECT_PATH_TOOL_NAME: &str = "set_project_path";
 
 /// 5 个已移除、不再接受调用的工具名(`REMOVED_TOOL_NAMES`;此处按 fixture 的排序形态)。
-const REMOVED_TOOL_NAMES: [&str; 5] = ["batch_search", "check_tools", "find_and_grep", "list_files", "search_content"];
+const REMOVED_TOOL_NAMES: [&str; 5] = [
+    "batch_search",
+    "check_tools",
+    "find_and_grep",
+    "list_files",
+    "search_content",
+];
 
 /// `LEGACY_TOOL_MAP`(62 条,`legacy 工具名 → (facade, action)`);按 Python 源码的 facade 分组声明序。
 const LEGACY_TOOL_MAP: [(&str, &str, &str); 62] = [
@@ -135,21 +151,56 @@ const NEW_ACTION_PARITY_ROWS: [ActionParity; 21] = [
     ("nav_co_change", "nav", "co_change", "--co-change"),
     ("edit_verify", "edit", "verify", "--verify-plan"),
     ("edit_rename", "edit", "rename", "--rename"),
-    ("health_unreachable", "health", "unreachable", "--unreachable-code"),
-    ("health_middleware", "health", "middleware", "--detect-middleware"),
+    (
+        "health_unreachable",
+        "health",
+        "unreachable",
+        "--unreachable-code",
+    ),
+    (
+        "health_middleware",
+        "health",
+        "middleware",
+        "--detect-middleware",
+    ),
     ("structure_signatures", "structure", "signatures", "--table"),
-    ("index_knowledge", "index", "knowledge", "--knowledge-graph-index"),
-    ("viz_knowledge", "viz", "knowledge", "--knowledge-graph-export"),
+    (
+        "index_knowledge",
+        "index",
+        "knowledge",
+        "--knowledge-graph-index",
+    ),
+    (
+        "viz_knowledge",
+        "viz",
+        "knowledge",
+        "--knowledge-graph-export",
+    ),
     ("health_self", "health", "self", "--self-health"),
     ("edit_plan_rename", "edit", "plan_rename", "--plan-rename"),
-    ("health_refactor_queue", "health", "refactor_queue", "--refactor-queue"),
-    ("edit_mutation_probe", "edit", "mutation_probe", "--mutation-probe"),
+    (
+        "health_refactor_queue",
+        "health",
+        "refactor_queue",
+        "--refactor-queue",
+    ),
+    (
+        "edit_mutation_probe",
+        "edit",
+        "mutation_probe",
+        "--mutation-probe",
+    ),
     ("nav_pulse", "nav", "pulse", "--pulse"),
     ("nav_pulse_batch", "nav", "pulse_batch", "--pulse-batch"),
     ("index_schema", "index", "schema", "--project-schema"),
     ("search_tql_schema", "search", "tql_schema", "--tql-schema"),
     ("search_tql_execute", "search", "tql_execute", "--tql"),
-    ("search_semantic", "search", "semantic", "--semantic-neighbors"),
+    (
+        "search_semantic",
+        "search",
+        "semantic",
+        "--semantic-neighbors",
+    ),
     ("search_text", "search", "text", "--text-search"),
     ("search_uql", "search", "uql", "--uql"),
 ];
@@ -614,21 +665,48 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (true, false, true, false),
         description: SEARCH_DESCRIPTION,
         public_props: &[
-            "action", "file_path", "function_name", "kind", "language", "limit", "mode",
-            "output_format", "query", "scope", "symbol", "target_action",
+            "action",
+            "file_path",
+            "function_name",
+            "kind",
+            "language",
+            "limit",
+            "mode",
+            "output_format",
+            "query",
+            "scope",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
                 name: "chain",
-                props: &["compact", "include_code", "max_files", "max_symbols", "output_format", "query"],
+                props: &[
+                    "compact",
+                    "include_code",
+                    "max_files",
+                    "max_symbols",
+                    "output_format",
+                    "query",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "query",
                 props: &[
-                    "file_path", "filter", "find_references", "language", "max_count",
-                    "output_file", "output_format", "query_key", "query_string", "result_format",
-                    "suppress_output", "symbol", "symbol_type",
+                    "file_path",
+                    "filter",
+                    "find_references",
+                    "language",
+                    "max_count",
+                    "output_file",
+                    "output_format",
+                    "query_key",
+                    "query_string",
+                    "result_format",
+                    "suppress_output",
+                    "symbol",
+                    "symbol_type",
                 ],
                 schema_json: "",
             },
@@ -639,7 +717,14 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             },
             InnerActionSpec {
                 name: "semantic",
-                props: &["kind", "language", "min_similarity", "query", "top_k", "use_combined_score"],
+                props: &[
+                    "kind",
+                    "language",
+                    "min_similarity",
+                    "query",
+                    "top_k",
+                    "use_combined_score",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
@@ -655,13 +740,27 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "text",
                 props: &[
-                    "case_mode", "exclude_globs", "include_globs", "limit", "output_format",
-                    "query", "root", "word_match",
+                    "case_mode",
+                    "exclude_globs",
+                    "include_globs",
+                    "limit",
+                    "output_format",
+                    "query",
+                    "root",
+                    "word_match",
                 ],
                 schema_json: "",
             },
-            InnerActionSpec { name: "tql_execute", props: &["max_results", "selector"], schema_json: "" },
-            InnerActionSpec { name: "tql_schema", props: &[], schema_json: "" },
+            InnerActionSpec {
+                name: "tql_execute",
+                props: &["max_results", "selector"],
+                schema_json: "",
+            },
+            InnerActionSpec {
+                name: "tql_schema",
+                props: &[],
+                schema_json: "",
+            },
             InnerActionSpec {
                 name: "unsubscribe",
                 props: &["output_format", "selector", "sub_id"],
@@ -682,34 +781,68 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (true, false, true, false),
         description: NAV_DESCRIPTION,
         public_props: &[
-            "access_mode", "action", "file_path", "function_name", "language", "limit", "mode",
-            "output_format", "query", "scope", "snapshot_id", "source_generation", "symbol",
+            "access_mode",
+            "action",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "mode",
+            "output_format",
+            "query",
+            "scope",
+            "snapshot_id",
+            "source_generation",
+            "symbol",
             "target_action",
         ],
         actions: &[
             InnerActionSpec {
                 name: "call_path",
                 props: &[
-                    "direction", "max_depth", "max_paths", "output_format", "source_file",
-                    "source_function", "target_file", "target_function",
+                    "direction",
+                    "max_depth",
+                    "max_paths",
+                    "output_format",
+                    "source_file",
+                    "source_function",
+                    "target_file",
+                    "target_function",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "callee_tree",
-                props: &["file_path", "max_depth", "max_nodes", "output_format", "symbol"],
+                props: &[
+                    "file_path",
+                    "max_depth",
+                    "max_nodes",
+                    "output_format",
+                    "symbol",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "caller_tree",
-                props: &["file_path", "max_depth", "max_nodes", "output_format", "symbol"],
+                props: &[
+                    "file_path",
+                    "max_depth",
+                    "max_nodes",
+                    "output_format",
+                    "symbol",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "impact",
                 props: &[
-                    "depth", "file_path", "function_name", "function_names", "include_tests",
-                    "mode", "output_format",
+                    "depth",
+                    "file_path",
+                    "function_name",
+                    "function_names",
+                    "include_tests",
+                    "mode",
+                    "output_format",
                 ],
                 schema_json: "",
             },
@@ -720,20 +853,38 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             },
             InnerActionSpec {
                 name: "navigate",
-                props: &["depth", "file_path", "limit", "mode", "output_format", "symbol"],
+                props: &[
+                    "depth",
+                    "file_path",
+                    "limit",
+                    "mode",
+                    "output_format",
+                    "symbol",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "pulse",
                 props: &[
-                    "file", "format", "max_callees", "max_callers", "max_comments", "max_siblings",
-                    "symbol", "token_budget",
+                    "file",
+                    "format",
+                    "max_callees",
+                    "max_callers",
+                    "max_comments",
+                    "max_siblings",
+                    "symbol",
+                    "token_budget",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "pulse_batch",
-                props: &["format", "max_symbols", "targets", "token_budget_per_symbol"],
+                props: &[
+                    "format",
+                    "max_symbols",
+                    "targets",
+                    "token_budget_per_symbol",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
@@ -744,16 +895,27 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "trace",
                 props: &[
-                    "case_sensitive", "exclude_patterns", "file_path", "max_results",
-                    "project_root", "symbol", "word_match",
+                    "case_sensitive",
+                    "exclude_patterns",
+                    "file_path",
+                    "max_results",
+                    "project_root",
+                    "symbol",
+                    "word_match",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "xref",
                 props: &[
-                    "file_path", "include_callees", "include_callers", "include_file_deps",
-                    "include_imports", "mode", "output_format", "symbol",
+                    "file_path",
+                    "include_callees",
+                    "include_callers",
+                    "include_file_deps",
+                    "include_imports",
+                    "mode",
+                    "output_format",
+                    "symbol",
                 ],
                 schema_json: "",
             },
@@ -767,21 +929,42 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (true, false, true, false),
         description: STRUCTURE_DESCRIPTION,
         public_props: &[
-            "action", "class_name", "file_path", "function_name", "language", "limit", "mode",
-            "output_format", "query", "scope", "symbol", "target_action",
+            "action",
+            "class_name",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "mode",
+            "output_format",
+            "query",
+            "scope",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
                 name: "analyze",
                 props: &[
-                    "file_path", "format_type", "language", "output_file", "output_format",
+                    "file_path",
+                    "format_type",
+                    "language",
+                    "output_file",
+                    "output_format",
                     "suppress_output",
                 ],
                 schema_json: ANALYZE_INNER_SCHEMA,
             },
             InnerActionSpec {
                 name: "ast_path",
-                props: &["file_path", "language", "line", "max_depth", "mode", "output_format"],
+                props: &[
+                    "file_path",
+                    "language",
+                    "line",
+                    "max_depth",
+                    "mode",
+                    "output_format",
+                ],
                 schema_json: AST_PATH_INNER_SCHEMA,
             },
             InnerActionSpec {
@@ -792,7 +975,12 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "explore",
                 props: &[
-                    "includeCode", "maxFiles", "maxSymbols", "output_format", "query", "symbol",
+                    "includeCode",
+                    "maxFiles",
+                    "maxSymbols",
+                    "output_format",
+                    "query",
+                    "symbol",
                     "symbols",
                 ],
                 schema_json: EXPLORE_INNER_SCHEMA,
@@ -800,14 +988,25 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "outline",
                 props: &[
-                    "file_path", "include_fields", "include_imports", "language", "listed_cap",
+                    "file_path",
+                    "include_fields",
+                    "include_imports",
+                    "language",
+                    "listed_cap",
                     "output_format",
                 ],
                 schema_json: OUTLINE_INNER_SCHEMA,
             },
             InnerActionSpec {
                 name: "sitemap",
-                props: &["directory", "language", "max_files", "max_symbols", "mode", "output_format"],
+                props: &[
+                    "directory",
+                    "language",
+                    "max_files",
+                    "max_symbols",
+                    "mode",
+                    "output_format",
+                ],
                 schema_json: SITEMAP_INNER_SCHEMA,
             },
         ],
@@ -820,15 +1019,29 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (true, false, true, false),
         description: HEALTH_DESCRIPTION,
         public_props: &[
-            "action", "file_path", "function_name", "language", "limit", "mode", "output_format",
-            "query", "scope", "symbol", "target_action",
+            "action",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "mode",
+            "output_format",
+            "query",
+            "scope",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
                 name: "dead",
                 props: &[
-                    "include_test_files", "max_dead", "max_imports", "max_variables", "mode",
-                    "output_format", "path",
+                    "include_test_files",
+                    "max_dead",
+                    "max_imports",
+                    "max_variables",
+                    "mode",
+                    "output_format",
+                    "path",
                 ],
                 schema_json: "",
             },
@@ -845,7 +1058,12 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "heatmap",
                 props: &[
-                    "directory", "file_path", "function_name", "language", "max_files", "mode",
+                    "directory",
+                    "file_path",
+                    "function_name",
+                    "language",
+                    "max_files",
+                    "mode",
                     "output_format",
                 ],
                 schema_json: "",
@@ -868,14 +1086,22 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "overview",
                 props: &[
-                    "max_coupled_files", "max_dead", "max_entry_points", "max_hubs",
+                    "max_coupled_files",
+                    "max_dead",
+                    "max_entry_points",
+                    "max_hubs",
                     "output_format",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "patterns",
-                props: &["categories", "file_path", "output_format", "severity_threshold"],
+                props: &[
+                    "categories",
+                    "file_path",
+                    "output_format",
+                    "severity_threshold",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
@@ -883,32 +1109,64 @@ static FACADE_SPECS: &[FacadeSpec] = &[
                 props: &["max_files", "min_grade", "output_format"],
                 schema_json: "",
             },
-            InnerActionSpec { name: "refactor_queue", props: &["output_format", "top_n"], schema_json: "" },
+            InnerActionSpec {
+                name: "refactor_queue",
+                props: &["output_format", "top_n"],
+                schema_json: "",
+            },
             InnerActionSpec {
                 name: "routes",
-                props: &["file_path", "framework", "mode", "output_format", "url_pattern"],
+                props: &[
+                    "file_path",
+                    "framework",
+                    "mode",
+                    "output_format",
+                    "url_pattern",
+                ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "scale",
                 props: &[
-                    "file_path", "file_paths", "include_complexity", "include_details",
-                    "include_guidance", "language", "metrics_only", "output_format",
+                    "file_path",
+                    "file_paths",
+                    "include_complexity",
+                    "include_details",
+                    "include_guidance",
+                    "language",
+                    "metrics_only",
+                    "output_format",
                 ],
                 schema_json: "",
             },
-            InnerActionSpec { name: "self", props: &["output_format"], schema_json: "" },
+            InnerActionSpec {
+                name: "self",
+                props: &["output_format"],
+                schema_json: "",
+            },
             InnerActionSpec {
                 name: "test_gap",
                 props: &[
-                    "coverage_json", "file_path", "include_covered", "language", "max_files",
-                    "max_gaps", "mode", "output_format",
+                    "coverage_json",
+                    "file_path",
+                    "include_covered",
+                    "language",
+                    "max_files",
+                    "max_gaps",
+                    "mode",
+                    "output_format",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "unreachable",
-                props: &["file_path", "include_test_files", "max_files", "mode", "output_format"],
+                props: &[
+                    "file_path",
+                    "include_test_files",
+                    "max_files",
+                    "mode",
+                    "output_format",
+                ],
                 schema_json: "",
             },
         ],
@@ -921,26 +1179,61 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (false, true, false, true),
         description: EDIT_DESCRIPTION,
         public_props: &[
-            "access_mode", "action", "capture_diff_snapshot", "diff_snapshot_id", "file_path",
-            "function_name", "language", "limit", "mode", "modification_type", "output_format",
-            "persist", "query", "route_lease_id", "scope", "scope_paths", "snapshot_id",
-            "source_generation", "symbol", "target_action",
+            "access_mode",
+            "action",
+            "capture_diff_snapshot",
+            "diff_snapshot_id",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "mode",
+            "modification_type",
+            "output_format",
+            "persist",
+            "query",
+            "route_lease_id",
+            "scope",
+            "scope_paths",
+            "snapshot_id",
+            "source_generation",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
                 name: "ast_diff",
                 props: &[
-                    "access_mode", "diff_snapshot_id", "file_path", "include_node_bodies",
-                    "language", "mode", "new_file", "new_ref", "new_source", "old_file", "old_ref",
-                    "old_source", "output_format",
+                    "access_mode",
+                    "diff_snapshot_id",
+                    "file_path",
+                    "include_node_bodies",
+                    "language",
+                    "mode",
+                    "new_file",
+                    "new_ref",
+                    "new_source",
+                    "old_file",
+                    "old_ref",
+                    "old_source",
+                    "output_format",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "classify",
                 props: &[
-                    "access_mode", "diff_snapshot_id", "file_path", "hunk_cap", "include_ast_nodes",
-                    "language", "mode", "new_ref", "new_source", "old_ref", "old_source",
+                    "access_mode",
+                    "diff_snapshot_id",
+                    "file_path",
+                    "hunk_cap",
+                    "include_ast_nodes",
+                    "language",
+                    "mode",
+                    "new_ref",
+                    "new_source",
+                    "old_ref",
+                    "old_source",
                     "output_format",
                 ],
                 schema_json: "",
@@ -948,8 +1241,15 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "constraints",
                 props: &[
-                    "access_mode", "diff_snapshot_id", "output_format", "path_filter", "persist",
-                    "scope_paths", "severity_min", "snapshot_id", "source_generation",
+                    "access_mode",
+                    "diff_snapshot_id",
+                    "output_format",
+                    "path_filter",
+                    "persist",
+                    "scope_paths",
+                    "severity_min",
+                    "snapshot_id",
+                    "source_generation",
                 ],
                 schema_json: "",
             },
@@ -961,9 +1261,17 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "impact",
                 props: &[
-                    "access_mode", "agent_summary_only", "capture_diff_snapshot", "include_details",
-                    "include_tests", "mode", "output_format", "pr_url", "resource_profile",
-                    "scope_mode", "scope_paths",
+                    "access_mode",
+                    "agent_summary_only",
+                    "capture_diff_snapshot",
+                    "include_details",
+                    "include_tests",
+                    "mode",
+                    "output_format",
+                    "pr_url",
+                    "resource_profile",
+                    "scope_mode",
+                    "scope_paths",
                 ],
                 schema_json: "",
             },
@@ -985,8 +1293,12 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "refactor",
                 props: &[
-                    "file_path", "include_extractions", "include_skeleton", "language",
-                    "max_suggestions", "output_format",
+                    "file_path",
+                    "include_extractions",
+                    "include_skeleton",
+                    "language",
+                    "max_suggestions",
+                    "output_format",
                 ],
                 schema_json: "",
             },
@@ -998,18 +1310,32 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "safe",
                 props: &[
-                    "access_mode", "edit_type", "file_path", "output_format", "snapshot_id",
+                    "access_mode",
+                    "edit_type",
+                    "file_path",
+                    "output_format",
+                    "snapshot_id",
                     "source_generation",
                 ],
                 schema_json: "",
             },
-            InnerActionSpec { name: "verify", props: &["output_format", "request"], schema_json: "" },
+            InnerActionSpec {
+                name: "verify",
+                props: &["output_format", "request"],
+                schema_json: "",
+            },
         ],
         bespoke_actions: &["release_snapshot"],
         scoped_params: &[
-            ("access_mode", &["safe", "impact", "constraints", "classify", "ast_diff"]),
+            (
+                "access_mode",
+                &["safe", "impact", "constraints", "classify", "ast_diff"],
+            ),
             ("capture_diff_snapshot", &["impact"]),
-            ("diff_snapshot_id", &["constraints", "classify", "ast_diff", "release_snapshot"]),
+            (
+                "diff_snapshot_id",
+                &["constraints", "classify", "ast_diff", "release_snapshot"],
+            ),
             ("persist", &["constraints"]),
             ("route_lease_id", &["release_snapshot"]),
             ("scope_paths", &["impact", "constraints"]),
@@ -1023,8 +1349,17 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (false, false, false, false),
         description: PROJECT_DESCRIPTION,
         public_props: &[
-            "action", "file_path", "function_name", "language", "limit", "mode", "output_format",
-            "query", "scope", "symbol", "target_action",
+            "action",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "mode",
+            "output_format",
+            "query",
+            "scope",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
@@ -1040,13 +1375,29 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "journal",
                 props: &[
-                    "alternatives", "id", "limit", "mode", "new_id", "output_format", "path_scope",
-                    "query", "rationale", "related_symbols", "scope_paths", "tags", "title",
-                    "verdict", "verdict_filter",
+                    "alternatives",
+                    "id",
+                    "limit",
+                    "mode",
+                    "new_id",
+                    "output_format",
+                    "path_scope",
+                    "query",
+                    "rationale",
+                    "related_symbols",
+                    "scope_paths",
+                    "tags",
+                    "title",
+                    "verdict",
+                    "verdict_filter",
                 ],
                 schema_json: "",
             },
-            InnerActionSpec { name: "metrics", props: &["output_format", "sections"], schema_json: "" },
+            InnerActionSpec {
+                name: "metrics",
+                props: &["output_format", "sections"],
+                schema_json: "",
+            },
             InnerActionSpec {
                 name: "overview",
                 props: &["include_health", "max_depth", "output_format"],
@@ -1057,9 +1408,21 @@ static FACADE_SPECS: &[FacadeSpec] = &[
                 props: &["include_supported", "language", "output_format"],
                 schema_json: "",
             },
-            InnerActionSpec { name: "skills", props: &["output_format", "skills_root"], schema_json: "" },
-            InnerActionSpec { name: "smart", props: &["file_path", "output_format"], schema_json: "" },
-            InnerActionSpec { name: "workflow", props: &["output_format", "target_path"], schema_json: "" },
+            InnerActionSpec {
+                name: "skills",
+                props: &["output_format", "skills_root"],
+                schema_json: "",
+            },
+            InnerActionSpec {
+                name: "smart",
+                props: &["file_path", "output_format"],
+                schema_json: "",
+            },
+            InnerActionSpec {
+                name: "workflow",
+                props: &["output_format", "target_path"],
+                schema_json: "",
+            },
         ],
         bespoke_actions: &[],
         scoped_params: &[],
@@ -1070,8 +1433,18 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (false, false, false, false),
         description: INDEX_DESCRIPTION,
         public_props: &[
-            "access_mode", "action", "file_path", "function_name", "language", "limit", "mode",
-            "output_format", "query", "scope", "symbol", "target_action",
+            "access_mode",
+            "action",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "mode",
+            "output_format",
+            "query",
+            "scope",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
@@ -1079,32 +1452,60 @@ static FACADE_SPECS: &[FacadeSpec] = &[
                 props: &["max_files", "mode", "output_format"],
                 schema_json: "",
             },
-            InnerActionSpec { name: "build", props: &["add_notes", "roots"], schema_json: "" },
+            InnerActionSpec {
+                name: "build",
+                props: &["add_notes", "roots"],
+                schema_json: "",
+            },
             InnerActionSpec {
                 name: "cache",
                 props: &[
-                    "backend", "file_path", "force", "include_activation", "include_details",
-                    "language", "limit", "max_files", "mode", "poll_interval", "query", "symbol",
+                    "backend",
+                    "file_path",
+                    "force",
+                    "include_activation",
+                    "include_details",
+                    "language",
+                    "limit",
+                    "max_files",
+                    "mode",
+                    "poll_interval",
+                    "query",
+                    "symbol",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "full",
                 props: &[
-                    "exclude_patterns", "include_activation", "max_files", "mode",
-                    "no_default_excludes", "output_format", "resolve_synapse",
+                    "exclude_patterns",
+                    "include_activation",
+                    "max_files",
+                    "mode",
+                    "no_default_excludes",
+                    "output_format",
+                    "resolve_synapse",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "knowledge",
                 props: &[
-                    "backend", "include_docs", "max_edges", "max_files", "max_nodes", "mode",
+                    "backend",
+                    "include_docs",
+                    "max_edges",
+                    "max_files",
+                    "max_nodes",
+                    "mode",
                     "output_format",
                 ],
                 schema_json: "",
             },
-            InnerActionSpec { name: "schema", props: &[], schema_json: "" },
+            InnerActionSpec {
+                name: "schema",
+                props: &[],
+                schema_json: "",
+            },
             InnerActionSpec {
                 name: "status",
                 props: &["access_mode", "include_lag", "output_format"],
@@ -1125,23 +1526,46 @@ static FACADE_SPECS: &[FacadeSpec] = &[
         annotations: (true, false, true, false),
         description: VIZ_DESCRIPTION,
         public_props: &[
-            "action", "file_path", "function_name", "language", "limit", "max_groups",
-            "min_group_size", "min_lines", "mode", "output_format", "path_filter", "query",
-            "scope", "symbol", "target_action",
+            "action",
+            "file_path",
+            "function_name",
+            "language",
+            "limit",
+            "max_groups",
+            "min_group_size",
+            "min_lines",
+            "mode",
+            "output_format",
+            "path_filter",
+            "query",
+            "scope",
+            "symbol",
+            "target_action",
         ],
         actions: &[
             InnerActionSpec {
                 name: "graph",
                 props: &[
-                    "depth", "direction", "file_path", "function", "max_edges", "mode",
-                    "output_format", "visualization_format",
+                    "depth",
+                    "direction",
+                    "file_path",
+                    "function",
+                    "max_edges",
+                    "mode",
+                    "output_format",
+                    "visualization_format",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "knowledge",
                 props: &[
-                    "export_format", "focus", "lod", "max_edges", "max_nodes", "output_format",
+                    "export_format",
+                    "focus",
+                    "lod",
+                    "max_edges",
+                    "max_nodes",
+                    "output_format",
                     "uml_kind",
                 ],
                 schema_json: "",
@@ -1149,17 +1573,34 @@ static FACADE_SPECS: &[FacadeSpec] = &[
             InnerActionSpec {
                 name: "similarity",
                 props: &[
-                    "include_bodies", "max_groups", "min_group_size", "min_lines", "mode",
-                    "output_format", "path_filter", "use_cache",
+                    "include_bodies",
+                    "max_groups",
+                    "min_group_size",
+                    "min_lines",
+                    "mode",
+                    "output_format",
+                    "path_filter",
+                    "use_cache",
                 ],
                 schema_json: "",
             },
             InnerActionSpec {
                 name: "uml",
                 props: &[
-                    "class_name", "diagram", "file_path", "function_name", "include_external_bases",
-                    "include_tests", "max_depth", "max_edges", "max_nodes", "max_paths",
-                    "output_format", "package_depth", "source", "target",
+                    "class_name",
+                    "diagram",
+                    "file_path",
+                    "function_name",
+                    "include_external_bases",
+                    "include_tests",
+                    "max_depth",
+                    "max_edges",
+                    "max_nodes",
+                    "max_paths",
+                    "output_format",
+                    "package_depth",
+                    "source",
+                    "target",
                 ],
                 schema_json: "",
             },
@@ -1397,10 +1838,10 @@ impl SequenceMatcher {
         let mut bestj = blo;
         let mut bestsize = 0usize;
         let mut j2len: HashMap<usize, usize> = HashMap::new();
-        for i in alo..ahi {
+        for (i, ch) in a.iter().enumerate().take(ahi).skip(alo) {
             // 逐行推进的动态规划:j2len 记录上一行以 j 结尾的匹配长度
             let mut newj2len: HashMap<usize, usize> = HashMap::new();
-            if let Some(indices) = self.b2j.get(&a[i]) {
+            if let Some(indices) = self.b2j.get(ch) {
                 for &j in indices {
                     if j < blo {
                         continue;
@@ -1495,11 +1936,11 @@ impl SequenceMatcher {
         }
         let mut matches = 0usize;
         for element in &self.a {
-            if let Some(count) = avail.get_mut(element) {
-                if *count > 0 {
-                    *count -= 1;
-                    matches += 1;
-                }
+            if let Some(count) = avail.get_mut(element)
+                && *count > 0
+            {
+                *count -= 1;
+                matches += 1;
             }
         }
         Self::calculate_ratio(matches, self.a.len() + self.b.len())
@@ -1541,7 +1982,10 @@ fn get_close_matches<'a>(
     });
     if n == 1 {
         // Python:n == 1 时直接取排序后最后一个(最高比率,平局取字典序最大)
-        return result.last().map(|&(_, candidate)| vec![candidate]).unwrap_or_default();
+        return result
+            .last()
+            .map(|&(_, candidate)| vec![candidate])
+            .unwrap_or_default();
     }
     result
         .into_iter()
@@ -1604,26 +2048,23 @@ fn project_args(inner: &InnerActionSpec, args: &Map<String, Value>) -> Map<Strin
     if props.contains(&"symbol")
         && !py_truthy(cleaned.get("symbol"))
         && py_truthy(cleaned.get("function_name"))
+        && let Some(value) = cleaned.get("function_name").cloned()
     {
-        if let Some(value) = cleaned.get("function_name").cloned() {
-            cleaned.insert("symbol".to_string(), value);
-        }
+        cleaned.insert("symbol".to_string(), value);
     }
     if props.contains(&"function_name")
         && !py_truthy(cleaned.get("function_name"))
         && py_truthy(cleaned.get("symbol"))
+        && let Some(value) = cleaned.get("symbol").cloned()
     {
-        if let Some(value) = cleaned.get("symbol").cloned() {
-            cleaned.insert("function_name".to_string(), value);
-        }
+        cleaned.insert("function_name".to_string(), value);
     }
     if props.contains(&"class_name")
         && !py_truthy(cleaned.get("class_name"))
         && py_truthy(cleaned.get("symbol"))
+        && let Some(value) = cleaned.get("symbol").cloned()
     {
-        if let Some(value) = cleaned.get("symbol").cloned() {
-            cleaned.insert("class_name".to_string(), value);
-        }
+        cleaned.insert("class_name".to_string(), value);
     }
     if props.is_empty() {
         // inner 未声明属性:无法白名单化,剥控制键后原样转发(inner 自身守卫跳过空 schema)
@@ -1641,15 +2082,17 @@ fn clean_bespoke_args(args: &Map<String, Value>) -> Map<String, Value> {
         .filter(|(key, _)| key.as_str() != "action")
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    if !py_truthy(cleaned.get("function_name")) && py_truthy(cleaned.get("symbol")) {
-        if let Some(value) = cleaned.get("symbol").cloned() {
-            cleaned.insert("function_name".to_string(), value);
-        }
+    if !py_truthy(cleaned.get("function_name"))
+        && py_truthy(cleaned.get("symbol"))
+        && let Some(value) = cleaned.get("symbol").cloned()
+    {
+        cleaned.insert("function_name".to_string(), value);
     }
-    if !py_truthy(cleaned.get("symbol")) && py_truthy(cleaned.get("function_name")) {
-        if let Some(value) = cleaned.get("function_name").cloned() {
-            cleaned.insert("symbol".to_string(), value);
-        }
+    if !py_truthy(cleaned.get("symbol"))
+        && py_truthy(cleaned.get("function_name"))
+        && let Some(value) = cleaned.get("function_name").cloned()
+    {
+        cleaned.insert("symbol".to_string(), value);
     }
     cleaned
 }
@@ -1711,10 +2154,12 @@ fn argument_error(
     let allowed_refs: Vec<&str> = allowed.iter().map(String::as_str).collect();
     let mut suggestions = Map::new();
     for name in invalid {
-        if let Some(supported) = supported_actions {
-            if supported.iter().any(|&(parameter, _)| parameter == name.as_str()) {
-                continue;
-            }
+        if let Some(supported) = supported_actions
+            && supported
+                .iter()
+                .any(|&(parameter, _)| parameter == name.as_str())
+        {
+            continue;
         }
         if let Some(matched) = get_close_matches(name, &allowed_refs, 1, 0.6).first() {
             suggestions.insert(name.clone(), json!(matched));
@@ -1744,7 +2189,11 @@ fn argument_error(
         let scoped_guidance = supported
             .iter()
             .map(|(parameter, actions)| {
-                format!("{} is supported by actions: {}", py_repr_str(parameter), actions.join(", "))
+                format!(
+                    "{} is supported by actions: {}",
+                    py_repr_str(parameter),
+                    actions.join(", ")
+                )
             })
             .collect::<Vec<_>>()
             .join("; ");
@@ -1752,7 +2201,10 @@ fn argument_error(
             "Remove the action-inapplicable argument or use it with its supported action.";
         next_step = format!("{scoped_prefix} {scoped_guidance}. {next_step}");
     }
-    let summary_line = format!("{facade}.{action}: unsupported arguments: {}", invalid.join(", "));
+    let summary_line = format!(
+        "{facade}.{action}: unsupported arguments: {}",
+        invalid.join(", ")
+    );
     let mut response = Map::new();
     response.insert("success".to_string(), json!(false));
     response.insert("verdict".to_string(), json!("ERROR"));
@@ -1780,7 +2232,10 @@ fn argument_error(
             sorted.sort_unstable();
             supported_map.insert(parameter.to_string(), json!(sorted));
         }
-        response.insert("supported_actions".to_string(), Value::Object(supported_map));
+        response.insert(
+            "supported_actions".to_string(),
+            Value::Object(supported_map),
+        );
     }
     Value::Object(response)
 }
@@ -1851,7 +2306,7 @@ fn core_profile() -> Value {
 }
 
 /// `_alias_target(name, properties)`:facade 投影实际支持的必填参数别名。
-fn alias_target<'p>(name: &str, properties: &'p Map<String, Value>) -> Option<&'static str> {
+fn alias_target(name: &str, properties: &Map<String, Value>) -> Option<&'static str> {
     if name == "symbol" && properties.contains_key("symbol") {
         return Some("function_name");
     }
@@ -1864,7 +2319,9 @@ fn alias_target<'p>(name: &str, properties: &'p Map<String, Value>) -> Option<&'
 /// `_add_alias_property(properties, target, alias)`:把 facade 接受的别名补入
 /// 可执行 schema(深拷贝目标 spec,description 追加后缀)。
 fn add_alias_property(properties: &mut Map<String, Value>, target: &str, alias: &str) {
-    let Some(target_spec) = properties.get(target) else { return };
+    let Some(target_spec) = properties.get(target) else {
+        return;
+    };
     if properties.contains_key(alias) {
         return;
     }
@@ -1899,9 +2356,7 @@ fn build_action_schema(action: &str, inner: &InnerActionSpec) -> Option<Value> {
     }
     let obj = schema.as_object_mut()?;
     // 以下两处借用均以上文的形状校验为前提;用 `?` 而非 expect,保证全程不 panic
-    let properties = obj
-        .get_mut("properties")
-        .and_then(Value::as_object_mut)?;
+    let properties = obj.get_mut("properties").and_then(Value::as_object_mut)?;
     properties.insert(
         "action".to_string(),
         json!({
@@ -1932,9 +2387,7 @@ fn build_action_schema(action: &str, inner: &InnerActionSpec) -> Option<Value> {
                 .collect()
         })
         .unwrap_or_default();
-    let properties_ref = obj
-        .get("properties")
-        .and_then(Value::as_object)?;
+    let properties_ref = obj.get("properties").and_then(Value::as_object)?;
     let mut required: Vec<String> = Vec::new();
     let mut alias_constraints: Vec<Value> = Vec::new();
     let mut seen_alias_sets: Vec<(String, String)> = Vec::new();
@@ -2028,35 +2481,50 @@ fn build_help_response(
             facade,
             arguments.get("target_action").unwrap_or(&Value::Null),
             "INVALID_ARGUMENT",
-            &format!("unsupported help arguments: {}", invalid_arguments.join(", ")),
-            &available,
+            &format!(
+                "unsupported help arguments: {}",
+                invalid_arguments.join(", ")
+            ),
+            available,
         );
         if let Some(obj) = response.as_object_mut() {
             obj.insert("invalid_arguments".to_string(), json!(invalid_arguments));
-            obj.insert("allowed_arguments".to_string(), json!(allowed_help_arguments));
+            obj.insert(
+                "allowed_arguments".to_string(),
+                json!(allowed_help_arguments),
+            );
         }
         return response;
     }
     // 2. output_format 只允许 json(缺省视为 json)
-    if let Some(value) = arguments.get("output_format") {
-        if value.as_str() != Some("json") {
-            let mut response = help_error_response(
-                facade,
-                arguments.get("target_action").unwrap_or(&Value::Null),
-                "INVALID_ARGUMENT",
-                &format!("invalid output_format: {}", py_repr(value)),
-                &available,
+    if let Some(value) = arguments.get("output_format")
+        && value.as_str() != Some("json")
+    {
+        let mut response = help_error_response(
+            facade,
+            arguments.get("target_action").unwrap_or(&Value::Null),
+            "INVALID_ARGUMENT",
+            &format!("invalid output_format: {}", py_repr(value)),
+            available,
+        );
+        if let Some(obj) = response.as_object_mut() {
+            obj.insert("invalid_arguments".to_string(), json!(["output_format"]));
+            obj.insert(
+                "invalid_values".to_string(),
+                json!({ "output_format": value }),
             );
-            if let Some(obj) = response.as_object_mut() {
-                obj.insert("invalid_arguments".to_string(), json!(["output_format"]));
-                obj.insert("invalid_values".to_string(), json!({ "output_format": value }));
-                obj.insert("allowed_values".to_string(), json!({ "output_format": ["json"] }));
-            }
-            return response;
+            obj.insert(
+                "allowed_values".to_string(),
+                json!({ "output_format": ["json"] }),
+            );
         }
+        return response;
     }
     // 3. target_action 类型与枚举校验
-    let target_action = arguments.get("target_action").cloned().unwrap_or(Value::Null);
+    let target_action = arguments
+        .get("target_action")
+        .cloned()
+        .unwrap_or(Value::Null);
     let target_str = target_action.as_str();
     if !target_action.is_null() && target_str.is_none() {
         return help_error_response(
@@ -2064,33 +2532,56 @@ fn build_help_response(
             &target_action,
             "INVALID_ARGUMENT",
             "target_action must be a string",
-            &available,
+            available,
         );
     }
-    if let Some(target) = target_str {
-        if !available.contains(&target) {
-            return help_error_response(
-                facade,
-                &target_action,
-                "UNKNOWN_ACTION",
-                &format!("unknown target_action {}", py_repr_str(target)),
-                &available,
-            );
-        }
+    if let Some(target) = target_str
+        && !available.contains(&target)
+    {
+        return help_error_response(
+            facade,
+            &target_action,
+            "UNKNOWN_ACTION",
+            &format!("unknown target_action {}", py_repr_str(target)),
+            available,
+        );
     }
     // 4. bespoke 路由无机器可读 schema(本单元未登记任何 bespoke schema;
     //    Python 侧 nav 的 callers/callees/context 有登记,待单元 3 随 inner 移植)
-    if let Some(target) = target_str {
-        if bespoke_actions.contains(&target) {
+    if let Some(target) = target_str
+        && bespoke_actions.contains(&target)
+    {
+        let mut response = help_error_response(
+            facade,
+            &target_action,
+            "ACTION_SCHEMA_UNAVAILABLE",
+            &format!(
+                "action {} uses a bespoke route without a machine-readable schema",
+                py_repr_str(target)
+            ),
+            available,
+        );
+        if let Some(obj) = response.as_object_mut() {
+            obj.insert("schema_status".to_string(), json!("unavailable"));
+        }
+        return response;
+    }
+    // 5. 从真实 inner schema 生成精确调用契约
+    let mut action_schema: Option<Value> = None;
+    if let Some(target) = target_str
+        && let Some(inner) = actions.iter().find(|action| action.name == target)
+    {
+        action_schema = build_action_schema(target, inner);
+        if action_schema.is_none() {
             let mut response = help_error_response(
                 facade,
                 &target_action,
                 "ACTION_SCHEMA_UNAVAILABLE",
                 &format!(
-                    "action {} uses a bespoke route without a machine-readable schema",
+                    "action {} has no valid object input schema",
                     py_repr_str(target)
                 ),
-                &available,
+                available,
             );
             if let Some(obj) = response.as_object_mut() {
                 obj.insert("schema_status".to_string(), json!("unavailable"));
@@ -2098,28 +2589,12 @@ fn build_help_response(
             return response;
         }
     }
-    // 5. 从真实 inner schema 生成精确调用契约
-    let mut action_schema: Option<Value> = None;
-    if let Some(target) = target_str {
-        if let Some(inner) = actions.iter().find(|action| action.name == target) {
-            action_schema = build_action_schema(target, inner);
-            if action_schema.is_none() {
-                let mut response = help_error_response(
-                    facade,
-                    &target_action,
-                    "ACTION_SCHEMA_UNAVAILABLE",
-                    &format!("action {} has no valid object input schema", py_repr_str(target)),
-                    &available,
-                );
-                if let Some(obj) = response.as_object_mut() {
-                    obj.insert("schema_status".to_string(), json!("unavailable"));
-                }
-                return response;
-            }
-        }
-    }
     // 6. 成功组装
-    let schema_status = if action_schema.is_some() { "available" } else { "not_requested" };
+    let schema_status = if action_schema.is_some() {
+        "available"
+    } else {
+        "not_requested"
+    };
     let (summary_line, next_step) = match target_str {
         Some(target) => (
             format!("{facade}.{target}: action schema available"),
@@ -2209,7 +2684,10 @@ fn as_int_violation(value: Option<&Value>) -> Option<String> {
 /// - `requests` 在场且非 null → 批量模式,由 ReadPartialTool 自行分发;
 /// - 否则要求 `file_path` + `start_line` 在场,且四个行/列边界可收敛为整数。
 fn validate_structure_read(cleaned: &Map<String, Value>) -> Result<(), String> {
-    if cleaned.get("requests").is_some_and(|value| !value.is_null()) {
+    if cleaned
+        .get("requests")
+        .is_some_and(|value| !value.is_null())
+    {
         return Ok(());
     }
     if !cleaned.contains_key("file_path") || !cleaned.contains_key("start_line") {
@@ -2226,9 +2704,10 @@ fn validate_structure_read(cleaned: &Map<String, Value>) -> Result<(), String> {
 /// F5 bespoke 路由分发:参数已经 `_clean_bespoke_args` 清洗。
 ///
 /// 本单元只落地会在执行前触发的参数校验(`structure.read` 的行/列边界、
-/// `structure.signatures` 的 file_path 前置检查);等价 `ValueError` 以
-/// `build_agent_friendly_error` 失败信封承载(永不 panic)。校验通过后进入
-/// 真实执行体(单元 3)。
+/// `structure.signatures` 的 file_path 前置检查);等价 `ValueError` 一律以
+/// `build_agent_friendly_error` 失败信封返回(参数校验失败不 panic)。校验通过
+/// 后,尚未接入执行引擎的 pending 动作会到达 `todo!()`(panic),由单元 3 实现
+/// 真实执行体。
 fn execute_bespoke(
     facade: &str,
     action: &str,
@@ -2267,11 +2746,17 @@ fn execute_bespoke(
 /// 1. `release_snapshot` 只接受 action / diff_snapshot_id / route_lease_id / output_format;
 /// 2. `plan_rename` 拒绝一切 apply 形参(预览专用,RFC-0027 §L8);
 /// 3. `classify` / `ast_diff` 携带真值 diff_snapshot_id 时的附加参数白名单。
+///
 /// Python 侧在分发前 raise `ValueError`;Rust 侧等价消息交由调用方包装为失败信封。
 fn strict_edit_precheck(arguments: &Map<String, Value>) -> Result<(), String> {
     match arguments.get("action").and_then(Value::as_str) {
         Some("release_snapshot") => {
-            let allowed = ["action", "diff_snapshot_id", "route_lease_id", "output_format"];
+            let allowed = [
+                "action",
+                "diff_snapshot_id",
+                "route_lease_id",
+                "output_format",
+            ];
             if arguments.keys().any(|key| !allowed.contains(&key.as_str())) {
                 return Err("DIFF_SNAPSHOT_CONFLICTING_ARGUMENTS".to_string());
             }
@@ -2289,7 +2774,11 @@ fn strict_edit_precheck(arguments: &Map<String, Value>) -> Result<(), String> {
                 // 消息中的列表是 Python repr 形态(单引号)
                 let listed = format!(
                     "[{}]",
-                    smuggled.iter().map(|key| py_repr_str(key)).collect::<Vec<_>>().join(", ")
+                    smuggled
+                        .iter()
+                        .map(|key| py_repr_str(key))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 );
                 return Err(format!(
                     "PLAN_RENAME_IS_PREVIEW_ONLY: {listed} not accepted; plan_rename never writes. \
@@ -2297,15 +2786,20 @@ fn strict_edit_precheck(arguments: &Map<String, Value>) -> Result<(), String> {
                 ));
             }
         }
-        Some("classify") | Some("ast_diff") => {
-            if py_truthy(arguments.get("diff_snapshot_id")) {
-                let allowed = [
-                    "action", "access_mode", "diff_snapshot_id", "file_path", "language",
-                    "include_node_bodies", "include_ast_nodes", "hunk_cap", "output_format",
-                ];
-                if arguments.keys().any(|key| !allowed.contains(&key.as_str())) {
-                    return Err("DIFF_SNAPSHOT_CONFLICTING_ARGUMENTS".to_string());
-                }
+        Some("classify") | Some("ast_diff") if py_truthy(arguments.get("diff_snapshot_id")) => {
+            let allowed = [
+                "action",
+                "access_mode",
+                "diff_snapshot_id",
+                "file_path",
+                "language",
+                "include_node_bodies",
+                "include_ast_nodes",
+                "hunk_cap",
+                "output_format",
+            ];
+            if arguments.keys().any(|key| !allowed.contains(&key.as_str())) {
+                return Err("DIFF_SNAPSHOT_CONFLICTING_ARGUMENTS".to_string());
             }
         }
         _ => {}
@@ -2342,22 +2836,27 @@ pub fn dispatch_facade(
     let args = arguments.as_object().cloned().unwrap_or_default();
 
     // 0. edit 门面的 _StrictEditFacade 前置拒绝(先于全部 7 步,与 Python 子类重写一致)
-    if facade == "edit" {
-        if let Err(message) = strict_edit_precheck(&args) {
-            return crate::envelope::build_agent_friendly_error(
-                "edit",
-                &format!("ValueError: {message}"),
-                "ValueError",
-                Some(arguments),
-            );
-        }
+    if facade == "edit"
+        && let Err(message) = strict_edit_precheck(&args)
+    {
+        return crate::envelope::build_agent_friendly_error(
+            "edit",
+            &format!("ValueError: {message}"),
+            "ValueError",
+            Some(arguments),
+        );
     }
 
     // 1. action 校验:缺失、空串或非字符串一律按缺参报错(Python `not action or not isinstance`)
     let action = match args.get("action") {
         Some(Value::String(action)) if !action.is_empty() => action.clone(),
         _ => {
-            return action_error(facade, &available, "missing required parameter 'action'", None);
+            return action_error(
+                facade,
+                &available,
+                "missing required parameter 'action'",
+                None,
+            );
         }
     };
 
@@ -2375,8 +2874,7 @@ pub fn dispatch_facade(
 
     let in_action_map =
         spec.is_some_and(|spec| spec.actions.iter().any(|inner| inner.name == action));
-    let in_bespoke_map =
-        spec.is_some_and(|spec| spec.bespoke_actions.contains(&action.as_str()));
+    let in_bespoke_map = spec.is_some_and(|spec| spec.bespoke_actions.contains(&action.as_str()));
 
     // 3. 已知动作的 output_format 值校验(唯一合法值 json)
     if (in_action_map || in_bespoke_map) && args.contains_key("output_format") {
@@ -2388,8 +2886,13 @@ pub fn dispatch_facade(
                 accepted_argument_names(inner)
             } else {
                 // bespoke 动作回退到公共 schema 属性集
-                spec.map(|spec| spec.public_props.iter().map(|prop| prop.to_string()).collect())
-                    .unwrap_or_default()
+                spec.map(|spec| {
+                    spec.public_props
+                        .iter()
+                        .map(|prop| prop.to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
             };
             return argument_value_error(
                 facade,
@@ -2422,11 +2925,15 @@ pub fn dispatch_facade(
         if let Some(inner) =
             spec.and_then(|spec| spec.actions.iter().find(|inner| inner.name == action))
         {
-            let mut invalid: Vec<&str> =
-                scoped_invalid.iter().map(|(parameter, _)| *parameter).collect();
+            let mut invalid: Vec<&str> = scoped_invalid
+                .iter()
+                .map(|(parameter, _)| *parameter)
+                .collect();
             invalid.sort_unstable();
-            let invalid_owned: Vec<String> =
-                invalid.iter().map(|parameter| parameter.to_string()).collect();
+            let invalid_owned: Vec<String> = invalid
+                .iter()
+                .map(|parameter| parameter.to_string())
+                .collect();
             let supported: Vec<(&str, &[&str])> = scoped_invalid
                 .iter()
                 .map(|(parameter, allowed)| (*parameter, allowed.as_slice()))
@@ -2434,8 +2941,10 @@ pub fn dispatch_facade(
             return argument_error(facade, &action, inner, &invalid_owned, Some(&supported));
         }
         // bespoke 动作:退化为 action 级错误(参数适用于哪些 action)
-        let mut sorted_parameters: Vec<&str> =
-            scoped_invalid.iter().map(|(parameter, _)| *parameter).collect();
+        let mut sorted_parameters: Vec<&str> = scoped_invalid
+            .iter()
+            .map(|(parameter, _)| *parameter)
+            .collect();
         sorted_parameters.sort_unstable();
         let parameter = sorted_parameters[0];
         let allowed = scoped_invalid
@@ -2446,7 +2955,10 @@ pub fn dispatch_facade(
         return action_error(
             facade,
             &available,
-            &format!("parameter {} applies only to action(s): {allowed}", py_repr_str(parameter)),
+            &format!(
+                "parameter {} applies only to action(s): {allowed}",
+                py_repr_str(parameter)
+            ),
             None,
         );
     }
@@ -2480,11 +2992,16 @@ pub fn dispatch_facade(
     } else {
         available.join(", ")
     };
-    let suggestion = get_close_matches(&action, &available, 1, 0.6).into_iter().next();
+    let suggestion = get_close_matches(&action, &available, 1, 0.6)
+        .into_iter()
+        .next();
     action_error(
         facade,
         &available,
-        &format!("unknown action {}; valid actions are: {valid}", py_repr_str(&action)),
+        &format!(
+            "unknown action {}; valid actions are: {valid}",
+            py_repr_str(&action)
+        ),
         suggestion,
     )
 }
